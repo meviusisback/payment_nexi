@@ -84,7 +84,7 @@ Notes:
 | Environment | Test or Production |
 | Nexi URL (test/production) | Endpoint `…/psp/api/v1/orders/hpp` |
 | Checkout mode | **Hosted Page** or **Embedded (Build v3)** |
-| Shop public base | Empty = `web.base.url`. Enter the public domain (needed for return URLs and for Build) |
+| Shop public base | Empty = `web.base.url`. The public https domain on port 443, e.g. `https://shop.example.com` (needed for the return URLs and for Build). An explicit `:443` is dropped |
 | Preselected method | Empty = all, or e.g. `GOOGLEPAY` |
 | OneClick | Creates and reuses a contract for saved cards (Hosted Page) |
 | Check methods on Nexi | Tests the terminal and stores the result **for this provider only** |
@@ -109,7 +109,13 @@ There is no automatic conversion: a USD order is not converted to EUR at payment
 
 Behind a reverse proxy or load balancer, Odoo must see the real client address: set `proxy_mode = True` in `odoo.conf` and let the proxy sanitize `X-Forwarded-For` (Odoo 18 trusts the first entry with no allowlist). Otherwise all Nexi notifications share one rate-limit bucket per worker and a busy shop can starve the others with legitimate `429`s.
 
-The public base used for the return URLs must be **https** (the *Shop public base* field, or `web.base.url`): with an `http` or localhost base the payment stops with a clear error instead of sending the per-transaction return token over a plaintext link.
+The public base used for the return URLs is decided by two settings and by nothing else: the *Shop public base* field, or `web.base.url` when that field is empty. The request `Host` header never decides it. (A direct call that passes its own `base_url` — tests, internal code — is accepted only when its host is already one of the site's.) It must be an **https** address on the merchant's own domain, served on **port 443**: write `https://shop.example.com`, not `https://shop.example.com:8443`. The base decides where the per-transaction return token `tok` is sent, so a base that is not certainly the shop's own public https address stops the payment before Nexi is called:
+
+- `http`, an address with a userinfo (`https://user@…`) or an unparsable one → *Nexi needs a public HTTPS URL: set the Shop public base (or web.base.url) to the shop https address.*
+- localhost, `127.0.0.1`, `::1`, `*.localhost` → the same message (a tunnel to a local Odoo is not a public shop).
+- a valid https public address on any port other than 443 → *Nexi needs the shop public base to be served on port 443. (got :8443)*, naming the port actually configured.
+
+An explicit `:443` is accepted and dropped, so `https://shop.example.com:443` and `https://shop.example.com` build the same return URLs. Behind a reverse proxy or a sidecar on a high port, the public side still has to end on 443 (the proxy listens on 443 and forwards to the internal port): the base is what the browser is sent back to, so it is the address the customer can reach, not the one Odoo listens on.
 
 ## How it works
 

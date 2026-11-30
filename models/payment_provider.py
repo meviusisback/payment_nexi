@@ -34,32 +34,93 @@ def _nexi_sanitize_text(value, limit=300):
     return re.sub(r'\s+', ' ', text).strip()[:limit]
 
 
-def _nexi_clean_base_url(value):
-    """Valid public https base, or an empty string.
+# Why a shop base was refused. Only the port is its own case: the base is a
+# real public https shop, it just is not on 443, and the merchant has to be
+# told that instead of "set the base you already set" (fixes #20).
+NEXI_BASE_EMPTY = 'empty'
+NEXI_BASE_INVALID = 'invalid'
+NEXI_BASE_NOT_HTTPS = 'not_https'
+NEXI_BASE_FORBIDDEN = 'forbidden'
+NEXI_BASE_LOOPBACK = 'loopback'
+NEXI_BASE_PORT = 'port'
+
+# The only port the shop base may be served on: the base decides where the
+# per-transaction token `tok` travels (resultUrl/notificationUrl).
+NEXI_BASE_PORT_ALLOWED = 443
+
+
+def _nexi_check_base_url(value):
+    """(cleaned base, refusal reason, offending port) of a shop public base.
 
     The request Host header is never used: a proxy that does not sanitize the
     headers could send the return URLs to a domain chosen by the attacker.
+    An accepted base comes back with `(None, None)` as reason and port, so a
+    caller that only needs the base keeps using `_nexi_clean_base_url`.
     """
     text = str(value or '').strip().rstrip('/')
     if not text:
-        return ''
+        return '', NEXI_BASE_EMPTY, None
     if any(ch in text for ch in ('\\', ' ', '\t', '\r', '\n', '\x00')):
-        return ''
+        return '', NEXI_BASE_INVALID, None
     try:
         parts = urlparse(text)
         host = (parts.hostname or '').lower()
         port = parts.port
     except ValueError:
-        return ''
+        return '', NEXI_BASE_INVALID, None
     if (parts.scheme or '').lower() != 'https' or not host:
-        return ''
+        return '', NEXI_BASE_NOT_HTTPS, None
     if parts.username or parts.password or '@' in (parts.netloc or ''):
-        return ''
-    if port not in (None, 443):
-        return ''
+        return '', NEXI_BASE_FORBIDDEN, None
+    # Loopback before the port: a localhost base on :8069 is wrong for being
+    # loopback, and "move it to 443" would not fix it.
     if host in ('localhost', '127.0.0.1', '::1') or host.endswith('.localhost'):
-        return ''
-    return ('https://' + parts.netloc + (parts.path or '')).rstrip('/')
+        return '', NEXI_BASE_LOOPBACK, None
+    if port not in (None, NEXI_BASE_PORT_ALLOWED):
+        return '', NEXI_BASE_PORT, port
+    # The netloc is kept as typed (an IPv6 literal needs its brackets), minus an
+    # explicit :443: it must not travel into the return URLs.
+    netloc = (parts.netloc or '').lower()
+    default_port = ':%s' % NEXI_BASE_PORT_ALLOWED
+    if netloc.endswith(default_port):
+        netloc = netloc[: -len(default_port)]
+    return ('https://' + netloc + (parts.path or '')).rstrip('/'), None, None
+
+
+def _nexi_clean_base_url(value):
+    """Valid public https base, or an empty string. See _nexi_check_base_url."""
+    return _nexi_check_base_url(value)[0]
+
+
+def _nexi_public_base_message(values):
+    """(base, error message) for the first usable base among `values`.
+
+    An empty message means the base is fine. A base refused only because of
+    its port gets its own message: the generic one sends the merchant back to
+    a setting that is already correct.
+    """
+    reason = port = None
+    for value in values:
+        base, refused, refused_port = _nexi_check_base_url(value)
+        if base:
+            return base, ''
+        # The first base that was actually set is the one to talk about: with
+        # the field empty, an empty value says nothing about the merchant's
+        # mistake, while a base on :8443 does.
+        if reason is None and refused != NEXI_BASE_EMPTY:
+            reason, port = refused, refused_port
+    if reason == NEXI_BASE_PORT:
+        # The port is interpolated, so this message cannot be matched as one
+        # exact translated string: _nexi_public_error keeps it with a prefix on
+        # the translated sentence. See there before changing the wording.
+        return '', '%s (got :%s)' % (
+            _('Nexi needs the shop public base to be served on port 443.'),
+            port,
+        )
+    return '', _(
+        'Nexi needs a public HTTPS URL: set the Shop public base '
+        '(or web.base.url) to the shop https address.'
+    )
 
 
 def _nexi_base_allowed(value, allowed_hosts):
@@ -292,11 +353,12 @@ class PaymentProviderNexi(models.Model):
         string='Preselected method',
         help='Passed to Nexi as paymentService. Empty = all methods. Values from the PaymentService code table (e.g. GOOGLEPAY). Uppercase letters, digits and underscores only.',
     )
-    # Public base of the shop (https://...). Used for resultUrl and merchantUrl.
-    # If empty, web.base.url is used. The request Host header is never used.
+    # Public base of the shop (https://... on port 443). Used for resultUrl
+    # and merchantUrl. If empty, web.base.url is used. The request Host header
+    # is never used.
     nexi_public_base = fields.Char(
         string='Shop public base',
-        help='e.g. https://shop.example.com. If empty, web.base.url is used.',
+        help='e.g. https://shop.example.com. https on port 443 only: a base on another port is refused (the return URLs carry the transaction token). If empty, web.base.url is used.',
         groups='base.group_system',
     )
     # OneClick CIT: save the card with a contract and reuse it later.

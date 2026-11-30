@@ -6,6 +6,17 @@ Where a term lives in the code, it says so.
 
 ## Payment concepts
 
+**Public base** — the https address the customer is sent back to after paying,
+and the only thing the `resultUrl`, `cancelUrl` and `notificationUrl` of a
+transaction are built from. It comes from the *Shop public base* field, or from
+`web.base.url` when that is empty; the request `Host` header never decides it,
+because a proxy that does not sanitize headers would let an attacker choose
+where the per-transaction token `tok` travels. It must be https, on the shop's
+own public host, on port 443: an `http`, loopback or non-443 base is refused
+before Nexi is called. `_nexi_check_base_url` returns the base with the reason
+it was refused (`models/payment_provider.py`), so the checkout can say which
+rule was broken instead of blaming a setting that is already right.
+
 **Terminal** — one Nexi contract as Odoo sees it: a `payment.provider` with
 `code = 'nexi'`. A shop can have more than one, each with its own API key and
 environment. The terminal decides where Nexi lives (`models/payment_provider.py`).

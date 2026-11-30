@@ -912,6 +912,112 @@ class BaseUrlTest(unittest.TestCase):
         self.assertEqual(CONTROLLER._nexi_site_base(P(), W()), 'https://shop.example')
 
 
+class PublicBasePortTest(unittest.TestCase):
+    """#20: a non-443 port is refused *for the port*, and says so.
+
+    The old test only covered `https://localhost:8069`, which is refused
+    because of localhost: it never proved anything about the port rule.
+    """
+
+    def test_the_port_alone_is_the_reason(self):
+        for value, port in (('https://shop.example.com:8443', 8443),
+                            ('https://shop.example.com:8443/', 8443),
+                            ('https://shop.example.com:8069/path', 8069)):
+            with self.subTest(value=value):
+                self.assertEqual(PROVIDER._nexi_clean_base_url(value), '')
+                _base, reason, refused = PROVIDER._nexi_check_base_url(value)
+                self.assertEqual(reason, PROVIDER.NEXI_BASE_PORT)
+                self.assertEqual(refused, port)
+
+    def test_the_same_host_without_the_port_is_accepted(self):
+        for value, expected in (
+            ('https://shop.example.com', 'https://shop.example.com'),
+            ('https://shop.example.com/', 'https://shop.example.com'),
+            ('https://shop.example.com/path/', 'https://shop.example.com/path'),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(PROVIDER._nexi_clean_base_url(value), expected)
+                self.assertEqual(
+                    PROVIDER._nexi_check_base_url(value)[1:], (None, None))
+
+    def test_an_explicit_443_is_not_kept_in_the_base(self):
+        # The cleaned base travels into resultUrl/notificationUrl: the default
+        # port has no business being there.
+        self.assertEqual(
+            PROVIDER._nexi_clean_base_url('https://shop.example.com:443'),
+            'https://shop.example.com',
+        )
+        self.assertEqual(
+            PROVIDER._nexi_clean_base_url('https://shop.example.com:443/'),
+            PROVIDER._nexi_clean_base_url('https://shop.example.com'),
+        )
+        self.assertEqual(
+            PROVIDER._nexi_clean_base_url('https://Shop.Example.com:443/x'),
+            'https://shop.example.com/x',
+        )
+
+    def test_an_ipv6_literal_keeps_its_brackets(self):
+        self.assertEqual(
+            PROVIDER._nexi_clean_base_url('https://[2001:db8::1]:443'),
+            'https://[2001:db8::1]',
+        )
+
+    def test_a_loopback_base_on_a_port_keeps_the_old_reason(self):
+        # localhost is refused as localhost, not as a port: the merchant must
+        # not be told to move a base that is wrong for another reason.
+        for value in ('https://localhost:8069', 'https://127.0.0.1:8443',
+                      'https://user@shop.example.com:8443',
+                      'http://shop.example.com:8443'):
+            with self.subTest(value=value):
+                _base, reason, _port = PROVIDER._nexi_check_base_url(value)
+                self.assertNotEqual(reason, PROVIDER.NEXI_BASE_PORT)
+
+    def test_the_port_message_names_the_configured_port(self):
+        base, msg = PROVIDER._nexi_public_base_message(
+            ('https://shop.example.com:8443', 'https://shop.example.com:8069'))
+        self.assertEqual(base, '')
+        self.assertIn('443', msg)
+        self.assertIn(':8443', msg)
+        self.assertNotIn(':8069', msg)
+
+    def test_a_base_is_returned_without_a_message(self):
+        self.assertEqual(
+            PROVIDER._nexi_public_base_message(
+                ('https://shop.example.com:8443', 'https://shop.example.com')),
+            ('https://shop.example.com', ''),
+        )
+
+    def test_a_missing_or_wrong_base_keeps_the_old_message(self):
+        old = ('Nexi needs a public HTTPS URL: set the Shop public base '
+               '(or web.base.url) to the shop https address.')
+        for values in (('', ''),
+                       ('http://shop.example.com', 'https://localhost:8069'),
+                       ('https://user@shop.example.com', 'https://127.0.0.1'),
+                       ('', 'http://shop.example.com')):
+            with self.subTest(values=values):
+                self.assertEqual(
+                    PROVIDER._nexi_public_base_message(values), ('', old))
+
+        # The port refused alone, in a base that is otherwise fine.
+        _base, msg = PROVIDER._nexi_public_base_message(
+            ('https://shop.example.com:8443',))
+        self.assertIn('8443', msg)
+        self.assertIn('443', msg)
+
+    def test_the_port_message_survives_the_public_error_guard(self):
+        _base, msg = PROVIDER._nexi_public_base_message(
+            ('https://shop.example.com:8443',))
+        self.assertEqual(
+            CONTROLLER._nexi_public_error(PROVIDER.ValidationError(msg)), msg)
+
+    def test_the_old_message_also_survives_the_guard(self):
+        # It is raised on the Build prepare path too, which sanitises.
+        old = ('Nexi needs a public HTTPS URL: set the Shop public base '
+               '(or web.base.url) to the shop https address.')
+        self.assertEqual(
+            CONTROLLER._nexi_public_error(PROVIDER.ValidationError(old)), old)
+
+
 class GlobalRateLimitTest(unittest.TestCase):
     """#10 L-B3: rotating XFF must not avoid the global cap."""
 
