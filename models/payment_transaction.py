@@ -17,6 +17,7 @@ from .payment_provider import (
     NexiUnavailable,
     _nexi_base_allowed,
     _nexi_clean_base_url,
+    _nexi_public_base_message,
     _nexi_sanitize_text,
     is_nexi_url,
 )
@@ -521,20 +522,23 @@ class PaymentTransactionNexi(models.Model):
         # (test/direct call) is accepted if its host is among the ones
         # configured for the site.
         self = self.sudo()
-        base = _nexi_clean_base_url(provider.nexi_public_base)
-        if not base:
-            base = _nexi_clean_base_url(self.get_base_url())
-        if not base:
-            cand = processing_values.get('base_url')
-            if _nexi_clean_base_url(cand) and self._nexi_candidate_base_allowed(cand):
-                _logger.warning(
-                    'Nexi uses a candidate base: set the Shop public base.')
-                base = _nexi_clean_base_url(cand)
+        cand = processing_values.get('base_url') or ''
+        if not (
+            _nexi_clean_base_url(cand)
+            and self._nexi_candidate_base_allowed(cand)
+        ):
+            cand = ''
+        base, base_error = _nexi_public_base_message(
+            (provider.nexi_public_base, self.get_base_url(), cand))
+        if base and cand and base == _nexi_clean_base_url(cand):
+            _logger.warning(
+                'Nexi uses a candidate base: set the Shop public base.')
         if not base:
             # No clean https base: the tok must not travel in clear (or to a
             # host the shop does not own), so the checkout stops and the admin
-            # fixes the setting instead of a silent plaintext payment.
-            raise ValidationError(_(
+            # fixes the setting instead of a silent plaintext payment. The
+            # message names the real cause, the port rule included (#20).
+            raise ValidationError(base_error or _(
                 'Nexi needs a public HTTPS URL: set the Shop public base '
                 '(or web.base.url) to the shop https address.'
             ))

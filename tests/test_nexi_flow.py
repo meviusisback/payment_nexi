@@ -775,6 +775,38 @@ class TestNexiReview(TransactionCase):
                 'should_tokenize': False,
             })
 
+    def test_base_on_a_non_443_port_names_the_port(self):
+        """#20: `https://shop:8443` is refused for the port, not for the scheme."""
+        self.env['ir.config_parameter'].sudo().set_param(
+            'web.base.url', 'http://localhost:8069')
+        self.provider.nexi_public_base = 'https://shop.example.com:8443'
+        tx = self._new_tx()
+        with self.assertRaisesRegex(ValidationError, r'443.*8443'):
+            tx._get_specific_rendering_values({
+                'amount': 10.0, 'currency_id': tx.currency_id.id,
+                'partner_id': self.partner.id, 'reference': tx.reference,
+                'should_tokenize': False,
+            })
+
+    def test_base_with_an_explicit_443_keeps_no_port(self):
+        """An explicit :443 must not travel into resultUrl/notificationUrl."""
+        self.provider.nexi_public_base = 'https://shop.example.com:443'
+        tx = self._new_tx()
+        answer = {'hostedPage': 'https://xpay.nexigroup.com/pay',
+                  'securityToken': 't'}
+        with patch.object(
+            type(self.provider), '_nexi_make_request', return_value=answer
+        ) as req:
+            tx._get_specific_rendering_values({
+                'amount': 10.0, 'currency_id': tx.currency_id.id,
+                'partner_id': self.partner.id, 'reference': tx.reference,
+                'should_tokenize': False,
+            })
+        payload = req.call_args.kwargs.get('payload') or req.call_args.args[2]
+        self.assertTrue(
+            payload['paymentSession']['resultUrl'].startswith(
+                'https://shop.example.com/'))
+
     def test_absurd_captured_figure_does_not_crash(self):
         """A figure above int4 is logged and never written to the diagnostic."""
         tx = self._new_tx()

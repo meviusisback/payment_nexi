@@ -454,9 +454,18 @@ msgstr "Nexi non raggiungibile. Riprova."
 
 #. module: payment_nexi
 #. odoo-python
+#: code:addons/payment_nexi/controllers/main.py:0
+#: code:addons/payment_nexi/models/payment_provider.py:0
 #: code:addons/payment_nexi/models/payment_transaction.py:0
 msgid "Nexi needs a public HTTPS URL: set the Shop public base (or web.base.url) to the shop https address."
 msgstr "Nexi richiede un indirizzo pubblico HTTPS: imposta la Base pubblica del negozio (o web.base.url) sull'indirizzo https del negozio."
+
+#. module: payment_nexi
+#. odoo-python
+#: code:addons/payment_nexi/controllers/main.py:0
+#: code:addons/payment_nexi/models/payment_provider.py:0
+msgid "Nexi needs the shop public base to be served on port 443."
+msgstr "La Base pubblica del negozio deve essere servita sulla porta 443."
 
 #. module: payment_nexi
 #: model:ir.model,name:payment_nexi.model_payment_nexi_method_availability
@@ -823,8 +832,8 @@ msgstr "clicca qui se non parte"
 
 #. module: payment_nexi
 #: model:ir.model.fields,help:payment_nexi.field_payment_provider__nexi_public_base
-msgid "e.g. https://shop.example.com. If empty, web.base.url is used."
-msgstr "Es. https://negozio.example.com. Se vuota, usa web.base.url."
+msgid "e.g. https://shop.example.com. https on port 443 only: a base on another port is refused (the return URLs carry the transaction token). If empty, web.base.url is used."
+msgstr "Es. https://negozio.example.com. Solo https sulla porta 443: una base su un'altra porta viene rifiutata (gli URL di ritorno portano il token della transazione). Se vuota, usa web.base.url."
 
 #. module: payment_nexi
 #: model_terms:ir.ui.view,arch_db:payment_nexi.build_page

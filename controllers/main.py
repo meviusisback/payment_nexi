@@ -218,6 +218,14 @@ def _nexi_public_error(e, source='Nexi'):
         _('Embedded checkout is not enabled.'),
         _('Too many requests. Try again in one minute.'),
         _('Session expired. Reload the page.'),
+        _('Nexi needs a public HTTPS URL: set the Shop public base '
+          '(or web.base.url) to the shop https address.'),
+    )
+    # Prefixes, not exact strings: the message must name the port the merchant
+    # actually configured, so it is a translated sentence plus ` (got :8443)`.
+    # Keep the prefix to the part the code never interpolates.
+    prefixes = (
+        _('Nexi needs the shop public base to be served on port 443.'),
     )
     # Odoo/website_sale messages, English and Italian core terms: they are not
     # our text and are not translated by this module.
@@ -227,7 +235,7 @@ def _nexi_public_error(e, source='Nexi'):
         'No shipping method is selected',
         'The delivery method is not compatible',
     )
-    if msg in safe or msg.startswith(core):
+    if msg in safe or msg.startswith(core + prefixes):
         return msg[:200]
     _logger.warning('%s internal error: %s', source, _nexi_sanitize_text(msg))
     return _('Payment unavailable. Try again.')
